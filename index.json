@@ -22,7 +22,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/cyber-shi/dsh-plugin-whale-butler",
-            "commit": "c583c83856beb2abe54c88e0d07b354e17150033"
+            "commit": "0e043891ff68266682c010482a02ac685dae46a8"
           },
           "engines": { "dsh": ">=0.2.0" }
         }
