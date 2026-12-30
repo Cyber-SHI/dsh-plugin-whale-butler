@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "title": { "en": "Whale Butler", "zh": "鲸娘管家" },
+  "title": { "en": "Whale Butler Bookkeeping", "zh": "鲸娘记账" },
   "plugins": [
     {
       "name": "dsh-plugin-whale-butler",
-      "title": { "en": "Whale Butler", "zh": "鲸娘管家" },
+      "title": { "en": "Whale Butler Bookkeeping", "zh": "鲸娘记账" },
       "description": {
-        "en": "A local-first ledger for DSH. Record an expense or income from one sentence or a screenshot, with accounts, categories, refunds, installments, loans, debts and offline HTML charts. Data stays in local JSONL files.",
-        "zh": "说人话就能记的本地账本。一句话或一张截图记一笔收支，支持账户、类别、退款、分期、债权、债务和离线 HTML 图表；账本存在本地 JSONL 文件里。"
+        "en": "Jingniang Bookkeeping (Whale Butler) — a local-first ledger for DSH. Record an expense or income from one sentence or a screenshot; accounts, categories, refunds, installments, loans, debts and offline HTML charts. Data stays in local JSONL files.",
+        "zh": "鲸娘记账：说人话就能记的本地账本。一句话或一张截图记一笔收支，支持账户、类别、退款、分期、债权、债务和离线 HTML 图表；账本存在本地 JSONL 文件里。"
       },
       "icon": "icons/whale-butler.png",
       "author": "cyber-shi",
@@ -17,12 +17,12 @@
       },
       "versions": [
         {
-          "version": "1.5.0",
-          "publishTimestamp": 1798650955,
+          "version": "1.5.1",
+          "publishTimestamp": 1798665091,
           "source": {
             "type": "git",
             "url": "https://github.com/cyber-shi/dsh-plugin-whale-butler",
-            "commit": "0e043891ff68266682c010482a02ac685dae46a8"
+            "commit": "e7e3b0b80a4dc4e975d33cc3ddf5c98d73c92c89"
           },
           "engines": { "dsh": ">=0.2.0" }
         }
