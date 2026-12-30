@@ -182,7 +182,7 @@ export const accountingTools = [
   {
     name: 'whale_record',
     description:
-      '鲸娘管家记一笔账（通用版）。模型先把用户的话解析成单据再调用。方向别写反：支出类别在借（debit）、付款账户在贷（credit）；收入反过来（账户借、收入类别贷）。例：买菜 11.5，红包 5，卡 6.5 → 借 食品 11.5；贷 红包 5；贷 建行卡 6.5。日常简单支出/收入优先用 whale_expense、whale_income；覆盖一段时期的预付（房租/取暖/学费/保险等）用 whale_prepaid。支付立减/支付有礼/当场抵扣要并进同一张支出单，不要拆成支出 + 收入两张。所有金额写成带货币符号和千分位的形式：¥16,003.00、-¥6,318.52。',
+      '鲸娘记账记一笔账（通用版）。模型先把用户的话解析成单据再调用。方向别写反：支出类别在借（debit）、付款账户在贷（credit）；收入反过来（账户借、收入类别贷）。例：买菜 11.5，红包 5，卡 6.5 → 借 食品 11.5；贷 红包 5；贷 建行卡 6.5。日常简单支出/收入优先用 whale_expense、whale_income；覆盖一段时期的预付（房租/取暖/学费/保险等）用 whale_prepaid。支付立减/支付有礼/当场抵扣要并进同一张支出单，不要拆成支出 + 收入两张。所有金额写成带货币符号和千分位的形式：¥16,003.00、-¥6,318.52。',
     parameters: voucherSpecSchema,
     output: textOutput(),
     async execute(args, exec) {
@@ -198,7 +198,7 @@ export const accountingTools = [
   {
     name: 'whale_cart',
     description:
-      '鲸娘管家购物车记账：多件商品 + 满减/折扣摊销 + 红包收入 + 多个付款来源。摊减券只摊商品，不当收入；红包类优惠单独记收入。支付立减/支付有礼如果是当场少付，用 incomeCoupons 记在同一张单里，不要拆成一张支出 + 一张收入。购物车每行要有原价（或数量×单价）才能按比例摊优惠；没优惠而且只有一行时可以不填原价，工具按付款合计+收入型优惠合计推算，别为这个追问用户。',
+      '鲸娘记账购物车记账：多件商品 + 满减/折扣摊销 + 红包收入 + 多个付款来源。摊减券只摊商品，不当收入；红包类优惠单独记收入。支付立减/支付有礼如果是当场少付，用 incomeCoupons 记在同一张单里，不要拆成一张支出 + 一张收入。购物车每行要有原价（或数量×单价）才能按比例摊优惠；没优惠而且只有一行时可以不填原价，工具按付款合计+收入型优惠合计推算，别为这个追问用户。',
     parameters: cartSpecSchema,
     output: textOutput(),
     async execute(args, exec) {
@@ -212,7 +212,7 @@ export const accountingTools = [
   },
   {
     name: 'whale_refund',
-    description: '鲸娘管家退款：挂到原单上，原单不动；退款单独记「退款收入」，报表按毛额/净额看。',
+    description: '鲸娘记账退款：挂到原单上，原单不动；退款单独记「退款收入」，报表按毛额/净额看。',
     parameters: {
       type: 'object',
       properties: {
@@ -239,7 +239,7 @@ export const accountingTools = [
   {
     name: 'whale_snap',
     description:
-      '鲸娘管家截图入账。模型先看截图、把识别结果整理成单据或购物车，再调用；会把图片原件（如果给了路径）和识别原文存进单据。',
+      '鲸娘记账截图入账。模型先看截图、把识别结果整理成单据或购物车，再调用；会把图片原件（如果给了路径）和识别原文存进单据。',
     parameters: {
       type: 'object',
       properties: {
