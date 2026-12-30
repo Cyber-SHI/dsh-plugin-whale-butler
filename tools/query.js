@@ -123,6 +123,7 @@ export const queryTools = [
         id: { type: 'string', description: '债权号' },
         asOf: { type: 'string', description: '算到哪天，YYYY-MM-DD' },
         limit: { type: 'number', description: '查账户流水时看几笔，默认 5' },
+        includeVoided: { type: 'boolean', description: 'vouchers 时是否包含已作废单据，默认否' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -186,7 +187,9 @@ export const queryTools = [
       }
       if (action === 'vouchers') {
         const month = args.month || todayInShanghai().slice(0, 7);
-        const vouchers = store.vouchers(month).slice(-(args.limit || 20));
+        const vouchers = store
+          .vouchers(month, { includeVoided: Boolean(args.includeVoided) })
+          .slice(-(args.limit || 20));
         if (!vouchers.length) return { text: `${month} 还没有单据～` };
         return {
           text: [
@@ -195,7 +198,7 @@ export const queryTools = [
               (voucher) =>
                 `  ${voucher.date} · ${voucher.memo || voucher.type} · ${formatYuan(
                   voucher.totals.debitCents,
-                )} · ${voucher.id}`,
+                )} · ${voucher.id}${voucher.voidedAt ? ` · 已作废${voucher.voidReason ? `（${voucher.voidReason}）` : ''}` : ''}`,
             ),
           ].join('\n'),
         };

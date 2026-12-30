@@ -187,10 +187,15 @@ export class Store {
     return vouchers;
   }
 
-  vouchers(month) {
+  vouchers(month, options = {}) {
+    const includeVoided = options.includeVoided === true;
     const months = month ? [month] : this.listMonths();
     const all = [];
-    for (const current of months) all.push(...this.readMonth(current));
+    for (const current of months) {
+      all.push(
+        ...this.readMonth(current).filter((voucher) => includeVoided || !voucher.voidedAt),
+      );
+    }
     all.sort(
       (a, b) =>
         String(a.date).localeCompare(String(b.date)) ||

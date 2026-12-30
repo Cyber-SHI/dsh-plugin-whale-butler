@@ -45,8 +45,12 @@ export function allocateDiscount(lines, discountCents, eligibleCategoryIds = nul
 
 export function buildCartVoucher(store, cart = {}) {
   const warnings = [];
+  const sourceLines = cart.lines || [];
+  const discountSpec = cart.discount || {};
+  const discountTotal =
+    discountSpec.total !== undefined && discountSpec.total !== null ? parseAmountToCents(discountSpec.total) : 0;
 
-  const lines = (cart.lines || []).map((line, index) => {
+  const lines = sourceLines.map((line, index) => {
     const category = findCategory(store.categories, line.category);
     if (!category) throw new Error(`购物车第 ${index + 1} 行：没找到类别「${line.category ?? ''}」`);
     if (category.kind !== 'expense') {
@@ -60,7 +64,25 @@ export function buildCartVoucher(store, cart = {}) {
       if (!Number.isFinite(qty)) throw new Error(`购物车第 ${index + 1} 行：数量不是数字`);
       originalCents = Math.round(qty * unitPriceCents);
     }
-    if (originalCents === null) throw new Error(`购物车第 ${index + 1} 行：要有原价，或者数量×单价`);
+    // 没有优惠且只有一行时，整单原价就是实付 + 收入型优惠；不需要再追问原价。
+    if (originalCents === null && sourceLines.length === 1 && discountTotal === 0) {
+      const paymentsTotal = (cart.payments || []).reduce((sum, payment) => sum + parseAmountToCents(payment.amount), 0);
+      const couponsTotal = (cart.incomeCoupons || []).reduce(
+        (sum, coupon) => sum + parseAmountToCents(coupon.amount),
+        0,
+      );
+      const derived = paymentsTotal + couponsTotal;
+      if (derived > 0) originalCents = derived;
+    }
+    if (originalCents === null) {
+      throw new Error(
+        `购物车第 ${index + 1} 行：要有原价，或者数量×单价${
+          discountTotal > 0 || sourceLines.length > 1
+            ? '（有优惠或多行购物车时每行都要有）'
+            : '（只有一行且没有优惠时，可以用付款合计 + 收入型优惠合计推算）'
+        }`,
+      );
+    }
 
     return {
       name: line.name || `商品${index + 1}`,
@@ -73,8 +95,6 @@ export function buildCartVoucher(store, cart = {}) {
     };
   });
 
-  const discountSpec = cart.discount || {};
-  const discountTotal = discountSpec.total !== undefined && discountSpec.total !== null ? parseAmountToCents(discountSpec.total) : 0;
   let eligibleIds = null;
   if (discountSpec.categories && discountSpec.categories.length) {
     eligibleIds = discountSpec.categories.map((name) => {

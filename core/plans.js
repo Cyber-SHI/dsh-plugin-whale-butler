@@ -3,9 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { formatYuan, parseAmountToCents } from './money.js';
 import { findCategory } from './categories.js';
-import { ensureChildAccount } from './accounts.js';
-import { buildVoucher, fixVoucher, postVoucher, todayInShanghai } from './ledger.js';
+import { ensureChildAccount, renameAccount, resolveAccount, isGroupAccount } from './accounts.js';
+import { buildVoucher, fixVoucher, normalizeDate, postVoucher, todayInShanghai } from './ledger.js';
 import { addDays, addMonths } from './dates.js';
+import { voidBusinessVoucher } from './void.js';
 
 function normalizePeriods(value) {
   const periods = Number(value);
@@ -316,6 +317,12 @@ export function createPrepaid(store, options = {}) {
 export function amortizePrepaid(store, planId, options = {}) {
   const plan = store.plans.find((candidate) => candidate.id === planId && candidate.kind === 'prepaid');
   if (!plan) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到待摊 ${planId}` }] };
+  if (plan.status === 'terminated' || plan.status === 'cancelled') {
+    return {
+      ok: false,
+      errors: [{ code: 'STATUS', message: `待摊「${plan.name}」已经${plan.status === 'terminated' ? '终止' : '取消'}，不再摊销。` }],
+    };
+  }
 
   const through = options.through || todayInShanghai();
   const amortized = plan.amortizedPeriods || [];
@@ -400,14 +407,18 @@ export function amortizeAllPrepaids(store, through = todayInShanghai()) {
 export function previewPrepaidSchedule(plan) {
   if (Array.isArray(plan.schedule) && plan.schedule.length) return plan.schedule;
   const rows = [];
+  const postedAmounts = plan.amortizedAmounts || {};
   let allocated = 0;
   for (let period = 1; period <= plan.periods; period += 1) {
     const override = (plan.overrides || {})[period] || {};
-    const amountCents = override.amount
-      ? parseAmountToCents(override.amount)
-      : period === plan.periods
-        ? plan.totalCents - allocated
-        : plan.perPeriodCents;
+    const amountCents =
+      postedAmounts[period] !== undefined
+        ? postedAmounts[period]
+        : override.amount
+          ? parseAmountToCents(override.amount)
+          : period === plan.periods
+            ? plan.totalCents - allocated
+            : plan.perPeriodCents;
     allocated += amountCents;
     rows.push({
       period,
@@ -421,9 +432,33 @@ export function previewPrepaidSchedule(plan) {
 export function updatePrepaid(store, planId, options = {}) {
   const plan = store.plans.find((candidate) => candidate.id === planId && candidate.kind === 'prepaid');
   if (!plan) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到待摊 ${planId}` }] };
+  if (plan.status === 'terminated' || plan.status === 'cancelled') {
+    return {
+      ok: false,
+      errors: [{ code: 'STATUS', message: `待摊「${plan.name}」已经${plan.status === 'terminated' ? '终止' : '取消'}，不能再改。` }],
+    };
+  }
+
+  if (options.name !== undefined && options.name !== null) {
+    const nextName = String(options.name).trim();
+    const asset = store.accounts.find((candidate) => candidate.id === plan.assetAccountId);
+    if (
+      nextName &&
+      nextName !== plan.name &&
+      asset &&
+      asset.name === `待摊-${plan.name}` &&
+      store.accounts.some((candidate) => candidate.id !== asset.id && candidate.name === `待摊-${nextName}`)
+    ) {
+      return {
+        ok: false,
+        errors: [{ code: 'NAME_CONFLICT', message: `已经有账户叫「待摊-${nextName}」了，换个名字` }],
+      };
+    }
+  }
 
   const postedCount = (plan.amortizedPeriods || []).length;
   const snapshot = (candidate) => ({
+    name: candidate.name,
     mode: candidate.mode,
     coverageStart: candidate.coverageStart,
     coverageEnd: candidate.coverageEnd,
@@ -440,6 +475,17 @@ export function updatePrepaid(store, planId, options = {}) {
   const before = snapshot(plan);
   const beforeOverrideCount = Object.keys(plan.overrides || {}).length;
   let clearedOverrides = 0;
+  // 改名是纯展示层：计划名改了，待摊资产账户若是默认的「待摊-旧名」也一起改；自定义过账户名就不动它。
+  const applyName = () => {
+    if (options.name === undefined || options.name === null) return;
+    const nextName = String(options.name).trim();
+    if (!nextName || nextName === plan.name) return;
+    const oldName = plan.name;
+    const asset = store.accounts.find((candidate) => candidate.id === plan.assetAccountId);
+    const renameAsset = asset && asset.name === `待摊-${oldName}`;
+    plan.name = nextName;
+    if (renameAsset) renameAccount(store, asset, { newName: `待摊-${nextName}`, keepOldName: false });
+  };
   const auditUpdate = () =>
     store.audit({
       action: 'prepaid-update',
@@ -517,7 +563,9 @@ export function updatePrepaid(store, planId, options = {}) {
     const postedAmount = Object.values(plan.amortizedAmounts || {}).reduce((sum, amount) => sum + (amount || 0), 0);
     const remainingPeriods = plan.periods - postedCount;
     plan.perPeriodCents =
-      remainingPeriods > 0 ? Math.max(0, Math.floor((plan.totalCents - postedAmount) / remainingPeriods)) : 0;
+      remainingPeriods > 0
+        ? Math.max(0, Math.floor((plan.totalCents - postedAmount) / remainingPeriods))
+        : Math.floor(plan.totalCents / plan.periods);
   }
 
   if (hasSchedule) {
@@ -541,7 +589,9 @@ export function updatePrepaid(store, planId, options = {}) {
         const postedAmount = Object.values(plan.amortizedAmounts || {}).reduce((sum, amount) => sum + (amount || 0), 0);
         const remainingPeriods = plan.periods - postedCount;
         plan.perPeriodCents =
-          remainingPeriods > 0 ? Math.max(0, Math.floor((plan.totalCents - postedAmount) / remainingPeriods)) : 0;
+          remainingPeriods > 0
+        ? Math.max(0, Math.floor((plan.totalCents - postedAmount) / remainingPeriods))
+        : Math.floor(plan.totalCents / plan.periods);
         plan.schedule = null;
       } else {
         plan.schedule =
@@ -553,6 +603,7 @@ export function updatePrepaid(store, planId, options = {}) {
       }
     }
     if (options.overrides) plan.overrides = { ...(plan.overrides || {}), ...options.overrides };
+    applyName();
     store.savePlans();
     auditUpdate();
     return { ok: true, plan, clearedOverrides };
@@ -579,11 +630,338 @@ export function updatePrepaid(store, planId, options = {}) {
   const postedAmount = Object.values(plan.amortizedAmounts || {}).reduce((sum, amount) => sum + (amount || 0), 0);
   const remainingCents = plan.totalCents - postedAmount;
   const remainingPeriods = periods - postedCount;
-  plan.perPeriodCents = remainingPeriods > 0 ? Math.max(0, Math.floor(remainingCents / remainingPeriods)) : 0;
+  plan.perPeriodCents =
+    remainingPeriods > 0 ? Math.max(0, Math.floor(remainingCents / remainingPeriods)) : Math.floor(plan.totalCents / plan.periods);
   plan.status = remainingPeriods === 0 ? 'done' : 'active';
+  applyName();
   store.savePlans();
   auditUpdate();
   return { ok: true, plan, clearedOverrides };
+}
+
+function amortizedTotalCents(plan) {
+  return Object.values(plan.amortizedAmounts || {}).reduce((sum, amount) => sum + (amount || 0), 0);
+}
+
+/** 输出用：把单期修改也算进去的有效排期（已摊期取实际已摊金额）。 */
+function effectiveScheduleRows(plan) {
+  return previewPrepaidSchedule(plan).map((row) => {
+    const override = (plan.overrides || {})[row.period] || {};
+    const postedAmount = (plan.amortizedAmounts || {})[row.period];
+    return {
+      period: row.period,
+      date: override.date || row.date,
+      amountCents:
+        postedAmount !== undefined
+          ? postedAmount
+          : override.amount
+            ? parseAmountToCents(override.amount)
+            : row.amountCents,
+    };
+  });
+}
+
+/**
+ * 提前终止待摊（退租/停止服务）。
+ * 保留计划原始 totalCents/periods/已摊记录；先把终止日前到期未摊的期补摊，
+ * 再生成一张结算单：借 退款账户 + 借 各扣款费用 / 贷 待摊资产（未摊余额）。
+ * options.preview=true 只算不写。
+ */
+export function terminatePrepaid(store, planId, options = {}) {
+  const plan = store.plans.find((candidate) => candidate.id === planId && candidate.kind === 'prepaid');
+  if (!plan) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到待摊 ${planId}` }] };
+  if (plan.status === 'terminated') {
+    const existing = plan.terminationVoucherId
+      ? store.findVoucher(plan.terminationVoucherId)?.voucher
+      : null;
+    return { ok: true, already: true, plan, voucher: existing };
+  }
+  if (plan.status !== 'active') {
+    return {
+      ok: false,
+      errors: [{ code: 'STATUS', message: `待摊「${plan.name}」现在是 ${plan.status}，不能终止。` }],
+    };
+  }
+
+  let date;
+  try {
+    date = normalizeDate(options.date || todayInShanghai());
+  } catch (error) {
+    return { ok: false, errors: [{ code: 'DATE', message: error.message }] };
+  }
+
+  const amortized = new Set(plan.amortizedPeriods || []);
+  const activeVouchers = store.vouchers(null, { includeVoided: false });
+  const postedVouchers = activeVouchers.filter(
+    (voucher) => voucher.type === 'amortization' && voucher.planId === plan.id,
+  );
+  for (const voucher of postedVouchers) {
+    if (voucher.date >= date) {
+      return {
+        ok: false,
+        errors: [
+          {
+            code: 'LATE',
+            message: `第 ${voucher.period} 期已经在 ${voucher.date} 摊销了，终止日 ${date} 不能早于或等于这一天。`,
+          },
+        ],
+      };
+    }
+  }
+
+  const through = addDays(date, -1);
+  const rows = effectiveScheduleRows(plan);
+  const dueRows = rows.filter(
+    (row) => !amortized.has(row.period) && row.date <= through && row.amountCents > 0,
+  );
+  const postedBeforeCents = amortizedTotalCents(plan);
+  const projectedPostedCents =
+    postedBeforeCents + dueRows.reduce((sum, row) => sum + row.amountCents, 0);
+  const unamortizedCents = plan.totalCents - projectedPostedCents;
+  if (unamortizedCents <= 0) {
+    return {
+      ok: false,
+      errors: [
+        {
+          code: 'NOTHING',
+          message: `按 ${date} 终止时已经全部摊完（已摊 ${formatYuan(projectedPostedCents)}），没有未摊余额可结算。`,
+        },
+      ],
+    };
+  }
+
+  const deductions = [];
+  for (const item of Array.isArray(options.deductions) ? options.deductions : []) {
+    const category = findCategory(store.categories, item.category ?? item.name ?? item.id);
+    if (!category || category.kind !== 'expense') {
+      return {
+        ok: false,
+        errors: [{ code: 'CATEGORY', message: `扣款要记到支出类别，没找到「${item.category ?? item.name ?? item.id}」` }],
+      };
+    }
+    let amountCents;
+    try {
+      amountCents = parseAmountToCents(item.amount);
+    } catch (error) {
+      return { ok: false, errors: [{ code: 'AMOUNT', message: `扣款金额看不懂：${error.message}` }] };
+    }
+    if (!Number.isInteger(amountCents) || amountCents <= 0) {
+      return { ok: false, errors: [{ code: 'AMOUNT', message: '扣款金额要大于 0' }] };
+    }
+    deductions.push({
+      categoryId: category.id,
+      categoryName: category.name,
+      amountCents,
+      memo: item.memo || null,
+    });
+  }
+  const deductionTotalCents = deductions.reduce((sum, item) => sum + item.amountCents, 0);
+
+  let refundCents;
+  if (options.refundAmount !== undefined && options.refundAmount !== null && options.refundAmount !== '') {
+    try {
+      refundCents = parseAmountToCents(options.refundAmount);
+    } catch (error) {
+      return { ok: false, errors: [{ code: 'AMOUNT', message: `退款金额看不懂：${error.message}` }] };
+    }
+  } else {
+    refundCents = unamortizedCents - deductionTotalCents;
+  }
+  if (!Number.isInteger(refundCents) || refundCents < 0) {
+    return { ok: false, errors: [{ code: 'AMOUNT', message: '退款金额不能是负数' }] };
+  }
+  if (refundCents + deductionTotalCents !== unamortizedCents) {
+    const covered = refundCents + deductionTotalCents;
+    const diff = unamortizedCents - covered;
+    return {
+      ok: false,
+      errors: [
+        {
+          code: 'SETTLEMENT',
+          message:
+            `未摊余额 ${formatYuan(unamortizedCents)}；退款 ${formatYuan(refundCents)} + 扣款 ${formatYuan(deductionTotalCents)} = ${formatYuan(covered)}，` +
+            (diff > 0 ? `还差 ${formatYuan(diff)} 没着落。` : `多了 ${formatYuan(-diff)}。`),
+        },
+      ],
+    };
+  }
+
+  let refundAccount = null;
+  if (refundCents > 0) {
+    const key = options.refundAccount ?? options.account;
+    if (key) {
+      refundAccount = resolveAccount(store.accounts, key);
+      if (!refundAccount) {
+        return { ok: false, errors: [{ code: 'ACCOUNT', message: `没找到退款账户「${key}」` }] };
+      }
+    } else {
+      const payment = plan.paymentVoucherId
+        ? store.findVoucher(plan.paymentVoucherId)?.voucher
+        : null;
+      const entry = (payment?.entries || []).find(
+        (candidate) => candidate.target === 'account' && candidate.side === 'credit',
+      );
+      refundAccount = entry ? store.accounts.find((candidate) => candidate.id === entry.id) : null;
+      if (!refundAccount) {
+        return { ok: false, errors: [{ code: 'ACCOUNT', message: '要告诉我退款到哪个账户' }] };
+      }
+    }
+    if (isGroupAccount(store.accounts, refundAccount)) {
+      return { ok: false, errors: [{ code: 'ACCOUNT', message: `「${refundAccount.name}」是账户组，不能直接收退款` }] };
+    }
+  }
+
+  const summary = {
+    date,
+    dueRows,
+    postedBeforeCents,
+    projectedPostedCents,
+    unamortizedCents,
+    refundCents,
+    refundAccount: refundAccount ? { id: refundAccount.id, name: refundAccount.name } : null,
+    deductions,
+    deductionTotalCents,
+  };
+  if (options.preview) return { ok: true, preview: true, plan, ...summary };
+
+  const entries = [];
+  if (refundCents > 0) {
+    entries.push({ target: 'account', id: refundAccount.id, side: 'debit', amount: formatYuan(refundCents) });
+  }
+  for (const item of deductions) {
+    entries.push({ target: 'category', id: item.categoryId, side: 'debit', amount: formatYuan(item.amountCents) });
+  }
+  entries.push({ target: 'account', id: plan.assetAccountId, side: 'credit', amount: formatYuan(unamortizedCents) });
+
+  const built = buildVoucher(store, {
+    date,
+    type: 'prepaid_termination',
+    memo: options.memo || `提前终止待摊「${plan.name}」结算`,
+    sourceText: options.sourceText,
+    entries,
+  });
+  if (!built.ok || built.needsQuestion) return built;
+  built.voucher.planId = plan.id;
+
+  const amortizedVouchers = [];
+  if (dueRows.length) {
+    const amortizedResult = amortizePrepaid(store, plan.id, { through });
+    if (!amortizedResult.ok) return amortizedResult;
+    amortizedVouchers.push(...amortizedResult.vouchers);
+  }
+  if (amortizedTotalCents(plan) !== projectedPostedCents) {
+    return {
+      ok: false,
+      errors: [
+        {
+          code: 'MISMATCH',
+          message: '补摊后的已摊金额和预计不一致，结算单没有写；请再查一次待摊计划。',
+        },
+      ],
+    };
+  }
+
+  postVoucher(store, built.voucher);
+  plan.status = 'terminated';
+  plan.terminatedAt = date;
+  plan.terminationVoucherId = built.voucher.id;
+  plan.terminationReason = options.reason || null;
+  plan.settlement = {
+    date,
+    unamortizedCents,
+    refundCents,
+    refundAccountId: refundAccount ? refundAccount.id : null,
+    refundAccountName: refundAccount ? refundAccount.name : null,
+    deductions,
+    autoAmortizedPeriods: dueRows.map((row) => row.period),
+    voucherId: built.voucher.id,
+  };
+  store.savePlans();
+  store.audit({
+    action: 'prepaid-terminate',
+    planId: plan.id,
+    date,
+    voucherId: built.voucher.id,
+    projectedPostedCents,
+    unamortizedCents,
+    refundCents,
+    deductionTotalCents,
+    autoAmortizedPeriods: dueRows.map((row) => row.period),
+    at: new Date().toISOString(),
+  });
+  return { ok: true, plan, voucher: built.voucher, amortizedVouchers, ...summary };
+}
+
+/**
+ * 撤销误记的待摊：只在 0 已摊时可用；作废付款单、计划标 cancelled。
+ * 真实付过又退的钱请用 terminatePrepaid（会保留付款单并生成退款结算单）。
+ */
+export function cancelPrepaid(store, planId, options = {}) {
+  const plan = store.plans.find((candidate) => candidate.id === planId && candidate.kind === 'prepaid');
+  if (!plan) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到待摊 ${planId}` }] };
+  if (plan.status === 'cancelled') {
+    const existing = plan.cancelledVoucherId ? store.findVoucher(plan.cancelledVoucherId)?.voucher : null;
+    return { ok: true, already: true, plan, voucher: existing };
+  }
+  if (plan.status !== 'active') {
+    return {
+      ok: false,
+      errors: [{ code: 'STATUS', message: `待摊「${plan.name}」现在是 ${plan.status}，不能按误记撤销。` }],
+    };
+  }
+  if ((plan.amortizedPeriods || []).length > 0) {
+    return {
+      ok: false,
+      errors: [
+        {
+          code: 'POSTED',
+          message: `已经摊销过 ${plan.amortizedPeriods.length} 期，不能按误记撤销；请用 terminate 终止。`,
+        },
+      ],
+    };
+  }
+  const hasAmortization = store
+    .vouchers(null, { includeVoided: true })
+    .some((voucher) => voucher.type === 'amortization' && voucher.planId === plan.id);
+  if (hasAmortization) {
+    return {
+      ok: false,
+      errors: [{ code: 'POSTED', message: '这个计划已经生成过摊销单，不能按误记撤销；请用 terminate 终止。' }],
+    };
+  }
+  const payment = plan.paymentVoucherId ? store.findVoucher(plan.paymentVoucherId) : null;
+  if (!payment) {
+    return {
+      ok: false,
+      errors: [{ code: 'PAYMENT', message: '找不到这个待摊的付款单，不能撤销。' }],
+    };
+  }
+  const summary = {
+    paymentVoucherId: payment.voucher.id,
+    paymentDate: payment.voucher.date,
+    totalCents: plan.totalCents,
+    paymentVoided: Boolean(payment.voucher.voidedAt),
+  };
+  if (options.preview) return { ok: true, preview: true, plan, ...summary };
+
+  const voided = voidBusinessVoucher(store, payment.voucher.id, {
+    reason: options.reason || '待摊误记撤销',
+    via: 'prepaid-cancel',
+  });
+  if (!voided.ok) return voided;
+  plan.status = 'cancelled';
+  plan.cancelledAt = new Date().toISOString();
+  plan.cancellationReason = options.reason || null;
+  plan.cancelledVoucherId = payment.voucher.id;
+  store.savePlans();
+  store.audit({
+    action: 'prepaid-cancel',
+    planId: plan.id,
+    paymentVoucherId: payment.voucher.id,
+    totalCents: plan.totalCents,
+    at: new Date().toISOString(),
+  });
+  return { ok: true, plan, voucher: payment.voucher, ...summary };
 }
 
 export function findPlan(store, id) {

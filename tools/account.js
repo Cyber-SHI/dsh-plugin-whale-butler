@@ -11,6 +11,7 @@ import { postParsedVoucher } from '../core/snap.js';
 import {
   accountOptionRows,
   accountReferences,
+  accountBalanceCents,
   archiveAccount,
   balanceTargetCents,
   balancesByAccount,
@@ -137,6 +138,10 @@ export const accountTools = [
         amount: {
           type: 'string',
           description: '补期初时的「这笔之后」余额；信用卡欠款用负数，如 -1500.2；正数也会按欠款处理',
+        },
+        beforeVoucherId: {
+          type: 'string',
+          description: '如果 amount 是某张单据「之前」的余额，填那张单号；不填表示 amount 是现在余额',
         },
         owed: { type: 'boolean', description: 'true 表示这是欠款（会记成负数）；信用卡默认按欠款理解' },
         confirm: { type: 'boolean', description: '删除账户时确认：true 才会真删' },
@@ -316,12 +321,24 @@ export const accountTools = [
         if (action === 'initial-balance') {
           const account = resolveAccount(store.accounts, args.name);
           if (!account) return { text: `没找到账户「${args.name}」`, error: true };
-          if (args.amount === undefined) return { text: '要告诉我现在余额多少', error: true };
+          if (args.amount === undefined) return { text: '要告诉我余额多少', error: true };
+          if (args.beforeVoucherId && !store.findVoucher(args.beforeVoucherId)) {
+            return { text: `找不到单据 ${args.beforeVoucherId}`, error: true };
+          }
           const targetCents = balanceTargetCents(account, args.amount, { owed: args.owed });
-          const result = setInitialBalanceTo(store, account, targetCents);
-          let text = `收到～${account.name} 现在 ${formatYuan(result.targetCents)}。往前一算：之前流水 ${formatYuan(
-            result.flowsCents,
-          )}，所以期初应该是 ${formatYuan(result.initialCents)}。已经记好啦。`;
+          const result = setInitialBalanceTo(store, account, targetCents, {
+            beforeVoucherId: args.beforeVoucherId,
+          });
+          const currentCents = accountBalanceCents(account, store.vouchers());
+          let text = [
+            `收到～${account.name}`,
+            `  期初 ${formatYuan(result.initialCents)}`,
+            `  已有流水 ${formatYuan(result.flowsCents)}`,
+            `  现在余额 ${formatYuan(currentCents)}`,
+          ].join('\n');
+          if (args.beforeVoucherId) {
+            text += `\n  你给的 ${formatYuan(result.targetCents)} 是单据 ${args.beforeVoucherId} 之前的余额，已按这个回算。`;
+          }
           if ((account.tags || []).includes('credit_card') && result.targetCents < 0) {
             text += '\n  这张是信用卡，按欠款记成负数啦。';
           }

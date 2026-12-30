@@ -26,6 +26,7 @@ export const VOUCHER_TYPES = [
   'debt_interest',
   'prepaid',
   'amortization',
+  'prepaid_termination',
   'purchase',
   'sale',
   'sale_return',
@@ -139,7 +140,9 @@ function normalizeDetail(store, raw, index) {
     if (!Number.isFinite(qty)) throw new Error(`明细第 ${index + 1} 行：数量不是数字`);
     originalCents = Math.round(qty * unitPriceCents);
   }
-  if (originalCents === null) throw new Error(`明细第 ${index + 1} 行：要有原价`);
+  // 只有折后价和优惠时，原价可以反推；原价、折后价、数量×单价都没有的明细直接不记，别卡整笔记账。
+  if (originalCents === null && netCents !== null) originalCents = netCents + discountCents;
+  if (originalCents === null) return null;
   if (netCents === null) netCents = originalCents - discountCents;
   if (netCents < 0) throw new Error(`明细第 ${index + 1} 行：折后金额不能是负数`);
   if (originalCents - discountCents !== netCents) {
@@ -192,7 +195,7 @@ export function buildVoucher(store, spec = {}) {
   let details = [];
   if (spec.details && spec.details.length) {
     try {
-      details = spec.details.map((raw, index) => normalizeDetail(store, raw, index));
+      details = spec.details.map((raw, index) => normalizeDetail(store, raw, index)).filter(Boolean);
     } catch (error) {
       return { ok: false, errors: [{ code: 'DETAIL', message: error.message }] };
     }
@@ -398,6 +401,9 @@ export function buildRefundVoucher(store, options = {}) {
   }
   const found = store.findVoucher(originalId);
   if (!found) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到原单 ${originalId}` }] };
+  if (found.voucher.voidedAt) {
+    return { ok: false, errors: [{ code: 'VOIDED', message: '原单已作废，不能退款；先恢复原单。' }] };
+  }
   if (options.account === undefined || options.amount === undefined) {
     return { ok: false, errors: [{ code: 'REFUND_FIELDS', message: '退款要告诉我「退到哪个账户」和「退了多少」' }] };
   }
@@ -463,6 +469,9 @@ export function fixVoucher(store, id, spec = {}) {
   const found = store.findVoucher(id);
   if (!found) return { ok: false, errors: [{ code: 'NOT_FOUND', message: `找不到单据 ${id}` }] };
   const old = found.voucher;
+  if (old.voidedAt) {
+    return { ok: false, errors: [{ code: 'VOIDED', message: '这张单已作废，先恢复再改。' }] };
+  }
 
   const merged = {
     ...spec,

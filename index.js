@@ -10,6 +10,7 @@ import { depositTools } from './tools/deposit.js';
 import { receivableTools } from './tools/receivable.js';
 import { debtTools } from './tools/debt.js';
 import { prepaidTools } from './tools/prepaid.js';
+import { voidTools } from './tools/void.js';
 
 export const inject = ['tools', 'workingDirectory', 'systemPrompt'];
 
@@ -23,6 +24,7 @@ export const tools = [
   ...receivableTools,
   ...debtTools,
   ...prepaidTools,
+  ...voidTools,
 ];
 
 // 金额书写规则：模型自己写出来的文字（提问选项、回复）也照这个来。

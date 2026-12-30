@@ -165,6 +165,19 @@ export function accountFlowsCents(accountId, vouchers) {
   return total;
 }
 
+/** 指定单据「之前」该账户的流水合计；用于用户说“这笔之前余额”。 */
+export function accountFlowsBeforeVoucherCents(accountId, vouchers, voucherId) {
+  let total = 0;
+  for (const voucher of vouchers) {
+    if (voucher.id === voucherId) break;
+    for (const entry of voucher.entries || []) {
+      if (entry.target !== 'account' || entry.id !== accountId) continue;
+      total += entry.side === 'debit' ? entry.amountCents : -entry.amountCents;
+    }
+  }
+  return total;
+}
+
 export function accountBalanceCents(account, vouchers) {
   const value = investmentValueCents(account);
   if (value !== null) return value;
@@ -184,9 +197,14 @@ export function balanceTargetCents(account, rawAmount, options = {}) {
   return cents;
 }
 
-/** 按「现在余额」倒推期初，并写审计记录；CLI 和插件共用。 */
-export function setInitialBalanceTo(store, account, targetCents) {
-  const flowsCents = accountFlowsCents(account.id, store.vouchers());
+/** 按「现在余额」倒推期初，并写审计记录；CLI 和插件共用。
+ *  options.beforeVoucherId：这个余额是“该单据之前”的余额，而不是现在余额。
+ */
+export function setInitialBalanceTo(store, account, targetCents, options = {}) {
+  const vouchers = store.vouchers();
+  const flowsCents = options.beforeVoucherId
+    ? accountFlowsBeforeVoucherCents(account.id, vouchers, options.beforeVoucherId)
+    : accountFlowsCents(account.id, vouchers);
   const initialCents = targetCents - flowsCents;
   account.initialBalanceCents = initialCents;
   account.initialKnown = true;
@@ -197,9 +215,10 @@ export function setInitialBalanceTo(store, account, targetCents) {
     targetCents,
     flowsCents,
     initialCents,
+    beforeVoucherId: options.beforeVoucherId || null,
     at: new Date().toISOString(),
   });
-  return { targetCents, flowsCents, initialCents };
+  return { targetCents, flowsCents, initialCents, beforeVoucherId: options.beforeVoucherId || null };
 }
 
 /**
