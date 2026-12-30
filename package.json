@@ -6,9 +6,9 @@
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cybeshi/dsh-plugin-whale-butler.git"
+    "url": "git+https://github.com/cyber-shi/dsh-plugin-whale-butler.git"
   },
-  "homepage": "https://github.com/cybeshi/dsh-plugin-whale-butler#readme",
+  "homepage": "https://github.com/cyber-shi/dsh-plugin-whale-butler#readme",
   "keywords": [
     "dsh",
     "dsh-plugin",

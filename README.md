@@ -41,7 +41,7 @@
 2. 切到 **发现** → **添加索引源**，粘贴：
 
 ```
-https://cybeshi.github.io/dsh-plugin-whale-butler/index.json
+https://cyber-shi.github.io/dsh-plugin-whale-butler/index.json
 ```
 
 3. 找到「鲸娘管家」，点安装
@@ -50,7 +50,7 @@ https://cybeshi.github.io/dsh-plugin-whale-butler/index.json
 **方式二：从仓库源码安装**
 
 ```bash
-git clone https://github.com/cybeshi/dsh-plugin-whale-butler.git
+git clone https://github.com/cyber-shi/dsh-plugin-whale-butler.git
 ```
 
 在 DSH 的插件管理中从本地目录安装这个仓库，或让助手把仓库目录作为 bundle 安装；装完同样新开会话。

@@ -10,10 +10,10 @@
         "zh": "说人话就能记的本地账本。一句话或一张截图记一笔收支，支持账户、类别、退款、分期、债权、债务和离线 HTML 图表；账本存在本地 JSONL 文件里。"
       },
       "icon": "icons/whale-butler.png",
-      "author": "cybeshi",
-      "homepage": "https://github.com/cybeshi/dsh-plugin-whale-butler",
+      "author": "cyber-shi",
+      "homepage": "https://github.com/cyber-shi/dsh-plugin-whale-butler",
       "repository": {
-        "url": "https://github.com/cybeshi/dsh-plugin-whale-butler"
+        "url": "https://github.com/cyber-shi/dsh-plugin-whale-butler"
       },
       "versions": [
         {
@@ -21,7 +21,7 @@
           "publishTimestamp": 1798650955,
           "source": {
             "type": "git",
-            "url": "https://github.com/cybeshi/dsh-plugin-whale-butler",
+            "url": "https://github.com/cyber-shi/dsh-plugin-whale-butler",
             "commit": "c583c83856beb2abe54c88e0d07b354e17150033"
           },
           "engines": { "dsh": ">=0.2.0" }
